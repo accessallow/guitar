@@ -163,9 +163,9 @@ function layout() {
   stringsX = bodyEl.offsetLeft; stringsY = bodyEl.offsetTop;
   stringsW = bodyEl.offsetWidth; stringsH = bodyEl.offsetHeight;
   splitX = stringsX - 7;
-  gapY = stringsH * 0.152;
+  gapY = stringsH * 0.148;
   for (let i = 0; i < 6; i++) {
-    lineY[i] = stringsH * 0.13 + i * gapY;
+    lineY[i] = stringsH * 0.155 + i * gapY;
     strings[i].el.style.top = `${lineY[i]}px`;
   }
 }
@@ -373,7 +373,6 @@ async function hideBars() {
 
 function showLock() {
   lockEl.textContent = locked ? 'Unlock phone bars' : 'Lock phone bars';
-  stage.classList.toggle('locked', locked);
   $('iphone').hidden = !(locked && !canFull && !installed);
   layout();
 }

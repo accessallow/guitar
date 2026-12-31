@@ -1,0 +1,364 @@
+import { CHORDS, OPEN, OPEN_MIDI, ROWS } from './chords.js';
+
+const $ = id => document.getElementById(id);
+const stage = $('stage'), chordsEl = $('chords'), bodyEl = $('body'), menuEl = $('menu');
+const cover = $('cover'), latchEl = $('latch'), buzzEl = $('buzz'), startEl = $('start');
+const canBuzz = 'vibrate' in navigator && matchMedia('(pointer: coarse)').matches;
+
+/* ---------- Sound ---------- */
+
+const Ctx = window.AudioContext || window.webkitAudioContext;
+const ctx = new Ctx({ latencyHint: 'interactive' });
+// Lets iPhones play sound even when the ring switch is on silent.
+if (navigator.audioSession) navigator.audioSession.type = 'playback';
+
+// notes.bin holds one recording per note, E2 to Bb4: 31 lengths, then 31 MP3s.
+const LOW = 40, COUNT = 31;
+// How far each recording is from true pitch, in cents. Corrected on playback.
+const CENTS = [-4, -4, -4, -4, 8, 6, 4, 2, 0, -2, -2, -2, -2, -2, -2, -2, 0, 0, 0, 2, 2, 2, 2, 0, 0, 0, 0, 0, -2, -2, -2];
+const RATE = CENTS.map(c => 2 ** (-c / 1200));
+const notes = new Array(COUNT);
+
+async function decode(bytes) {
+  const audio = await new Promise((ok, no) => ctx.decodeAudioData(bytes, ok, no));
+  const raw = audio.getChannelData(0), sr = audio.sampleRate;
+  let peak = 0;
+  for (let i = 0; i < raw.length; i++) peak = Math.max(peak, Math.abs(raw[i]));
+  // Cut the silence before the pluck: it would be felt as lag.
+  let start = 0;
+  while (Math.abs(raw[start]) < peak * 0.05) start++;
+  start = Math.max(0, start - Math.round(sr * 0.001));
+  let end = raw.length;
+  while (end > start && Math.abs(raw[end - 1]) < peak * 0.0005) end--;
+
+  const buf = ctx.createBuffer(1, end - start, sr), out = buf.getChannelData(0);
+  const n = Math.round(sr * 0.25), fadeIn = sr * 0.0007, fadeOut = sr * 0.9;
+  let sum = 0;
+  for (let i = 0; i < n; i++) sum += raw[start + i] ** 2;
+  const level = 0.13 / Math.sqrt(sum / n); // same loudness for every note
+  for (let i = 0; i < out.length; i++) {
+    out[i] = raw[start + i] * level * Math.min(1, i / fadeIn) * Math.min(1, (out.length - i) / fadeOut) ** 1.5;
+  }
+  return buf;
+}
+
+async function loadNotes(onProgress) {
+  const res = await fetch('notes.bin');
+  if (!res.ok) throw new Error(`notes.bin: ${res.status}`);
+  const file = await res.arrayBuffer();
+  const sizes = new Uint32Array(file, 0, COUNT);
+  let at = COUNT * 4, done = 0;
+  await Promise.all([...sizes].map(async (size, i) => {
+    const bytes = file.slice(at, at += size);
+    notes[i] = await decode(bytes);
+    onProgress(++done / COUNT);
+  }));
+}
+
+// A short, cheap room echo, so the guitar does not sound pasted on.
+function roomImpulse() {
+  const n = Math.round(ctx.sampleRate * 0.4);
+  const buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
+  let lp = 0;
+  for (let i = 0; i < n; i++) {
+    lp += 0.35 * (Math.random() * 2 - 1 - lp);
+    d[i] = lp * Math.exp((-6 * i) / n);
+  }
+  return buf;
+}
+
+// Strings -> master -> soft clip, with a little room sound mixed in.
+// No compressor: it would add latency.
+const master = ctx.createGain();
+const clip = ctx.createWaveShaper();
+const room = ctx.createConvolver();
+const wet = ctx.createGain();
+master.gain.value = 0.55;
+wet.gain.value = 0.16;
+clip.curve = Float32Array.from({ length: 2049 }, (_, i) => Math.tanh((i / 1024 - 1) * 1.25) / Math.tanh(1.25));
+room.buffer = roomImpulse();
+master.connect(clip).connect(ctx.destination);
+master.connect(room).connect(wet).connect(clip);
+const outs = OPEN_MIDI.map((_, i) => {
+  if (!ctx.createStereoPanner) return master;
+  const pan = ctx.createStereoPanner();
+  pan.pan.value = (i - 2.5) * 0.09;
+  pan.connect(master);
+  return pan;
+});
+
+const voices = new Array(6).fill(null);
+function pluck(string, vel, delay = 0) {
+  const fret = frets[string];
+  if (fret < 0) return;
+  const t = ctx.currentTime + delay;
+  const old = voices[string];
+  if (old) {
+    old.gain.gain.setTargetAtTime(0, t, 0.006);
+    old.src.stop(t + 0.06);
+  }
+  const src = ctx.createBufferSource(), tone = ctx.createBiquadFilter(), gain = ctx.createGain();
+  const note = OPEN_MIDI[string] + fret - LOW;
+  src.buffer = notes[note];
+  src.playbackRate.value = RATE[note] * (1 + (Math.random() - 0.5) * 0.001); // no two plucks identical
+  tone.type = 'lowpass';
+  tone.Q.value = 0.3;
+  tone.frequency.value = 2200 + 11000 * vel * vel; // soft = mellow, hard = bright
+  gain.gain.value = vel;
+  src.connect(tone).connect(gain).connect(outs[string]);
+  src.start(t);
+  const voice = { src, gain };
+  voices[string] = voice;
+  src.onended = () => {
+    gain.disconnect();
+    if (voices[string] === voice) voices[string] = null;
+  };
+  shake(string, vel);
+  if (canBuzz && buzzEl.checked) navigator.vibrate(8 + Math.round(vel * 8));
+}
+
+const wake = () => { if (ctx.state !== 'running') ctx.resume().catch(() => {}); };
+
+/* ---------- Chords ---------- */
+
+let frets = OPEN;
+let current = null;
+const pads = [];
+ROWS.forEach((row, r) => row.chords.forEach((name, c) => {
+  const el = document.createElement('div');
+  el.className = `pad ${row.type}${row.small ? ' small' : ''}`;
+  el.style.gridArea = `${r < 3 ? r + 1 : r + 2} / ${c + 1}`;
+  el.textContent = name;
+  chordsEl.append(el);
+  pads.push({ name, el, x: 0, y: 0, w: 0, h: 0 });
+}));
+
+function setChord(pad) {
+  if (pad === current) return;
+  current?.el.classList.remove('on');
+  pad?.el.classList.add('on');
+  current = pad;
+  frets = pad ? CHORDS[pad.name] : OPEN;
+  showMuted();
+}
+
+/* ---------- Layout ---------- */
+
+let turned = false, viewW = 0, splitX = 0, stringsX = 0, stringsY = 0, stringsW = 0, stringsH = 0, gapY = 1;
+const lineY = new Array(6).fill(0); // string positions inside the wood panel
+
+function layout() {
+  const w = innerWidth, h = innerHeight;
+  viewW = w;
+  turned = h > w;
+  stage.classList.toggle('turned', turned);
+  stage.style.width = `${turned ? h : w}px`;
+  stage.style.height = `${turned ? w : h}px`;
+  stage.style.transform = turned ? `translateX(${w}px) rotate(90deg)` : '';
+
+  // offset* values ignore the quarter turn, so they are stage coordinates.
+  for (const p of pads) {
+    p.x = p.el.offsetLeft; p.y = p.el.offsetTop; p.w = p.el.offsetWidth; p.h = p.el.offsetHeight;
+  }
+  stringsX = bodyEl.offsetLeft; stringsY = bodyEl.offsetTop;
+  stringsW = bodyEl.offsetWidth; stringsH = bodyEl.offsetHeight;
+  splitX = stringsX - 7;
+  gapY = stringsH * 0.152;
+  for (let i = 0; i < 6; i++) {
+    lineY[i] = stringsH * 0.13 + i * gapY;
+    strings[i].el.style.top = `${lineY[i]}px`;
+  }
+}
+
+/* ---------- String vibration ----------
+   Transform and opacity only, so the GPU runs it and touches never wait. */
+
+const strings = OPEN_MIDI.map((_, i) => {
+  const el = document.createElement('div'), blur = document.createElement('i'), line = document.createElement('b');
+  el.className = `string ${i < 3 ? 'wound' : 'plain'}`;
+  line.style.height = `${5.5 - i * 0.8}px`;
+  el.append(blur, line);
+  bodyEl.insertBefore(el, menuEl);
+  return { el, blur, swing: null };
+});
+
+function shake(i, vel) {
+  const s = strings[i], size = 0.35 + vel * 0.65;
+  s.swing?.cancel();
+  const steps = [];
+  for (let k = 0; k <= 16; k++) {
+    const left = Math.exp(-k / 5.5) * (1 - k / 16);
+    steps.push({ transform: `scaleY(${(size * left * (k % 2 ? 0.72 : 1)).toFixed(3)})`, opacity: Math.min(1, 0.35 + left).toFixed(2) });
+  }
+  s.swing = s.blur.animate(steps, { duration: 1500 - i * 130 });
+}
+
+function showMuted() {
+  strings.forEach((s, i) => s.el.classList.toggle('muted', frets[i] < 0));
+}
+
+/* ---------- Touch ---------- */
+
+const pointers = new Map();
+const chordHolds = []; // pointer ids holding chords, newest last
+let sawRaw = false;
+
+const toStage = e => (turned ? [e.clientY, viewW - e.clientX] : [e.clientX, e.clientY]);
+
+// Nearest pad, so a thumb landing in a gap still gets a chord.
+function padAt(x, y) {
+  let best = null, bestD = Infinity;
+  for (const p of pads) {
+    const dx = Math.max(p.x - x, 0, x - p.x - p.w), dy = Math.max(p.y - y, 0, y - p.y - p.h);
+    const d = dx * dx + dy * dy;
+    if (d < bestD) { bestD = d; best = p; }
+  }
+  return best;
+}
+
+function down(e) {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  wake();
+  const [x, y] = toStage(e);
+  if (x < splitX) {
+    const pad = padAt(x, y);
+    pointers.set(e.pointerId, { pad });
+    chordHolds.push(e.pointerId);
+    setChord(pad);
+    return;
+  }
+  const p = { y: y - stringsY, t: e.timeStamp, skip: -1, last: -1, far: 0, menu: false, x0: x, y0: y };
+  pointers.set(e.pointerId, p);
+  if (e.target === menuEl || menuEl.contains(e.target)) { p.menu = true; return; }
+  // Landing on a string picks it. Landing between strings waits for the strum.
+  const i = Math.round((p.y - lineY[0]) / gapY);
+  if (i >= 0 && i < 6 && Math.abs(p.y - lineY[i]) < gapY * 0.32) {
+    p.skip = i;
+    pluck(i, 0.62);
+  }
+}
+
+function move(e) {
+  const p = pointers.get(e.pointerId);
+  if (!p) return;
+  const [x, y] = toStage(e);
+  if (p.pad) {
+    const pad = padAt(x, y);
+    if (pad !== p.pad) {
+      p.pad = pad;
+      if (chordHolds.at(-1) === e.pointerId) setChord(pad);
+    }
+    return;
+  }
+  if (p.menu && Math.hypot(x - p.x0, y - p.y0) > 10) p.menu = false;
+
+  const from = p.y, to = y - stringsY, dist = to - from;
+  if (!dist) return;
+  const dt = Math.max(1, e.timeStamp - p.t);
+  p.y = to;
+  p.t = e.timeStamp;
+  const speed = (Math.abs(dist) / dt) * (320 / stringsH); // same feel on any screen size
+  const vel = Math.min(1, 0.4 + speed * 0.28) * (dist > 0 ? 1 : 0.9);
+  const spread = Math.min(dt, 16) / 1000;
+  let first = -1;
+  for (let n = 0; n < 6; n++) {
+    const i = dist > 0 ? n : 5 - n;
+    const ly = lineY[i];
+    if (dist > 0 ? !(from < ly && to >= ly) : !(from > ly && to <= ly)) continue;
+    if (i === p.skip) continue; // already picked when the finger landed
+    if (i === p.last && p.far < gapY * 0.12) continue; // finger trembling on the string
+    // Several strings in one touch update: keep their natural spacing in time.
+    const at = Math.abs((ly - from) / dist);
+    if (first < 0) first = at;
+    pluck(i, vel, (at - first) * spread);
+    p.last = i;
+    p.far = 0;
+  }
+  if (p.last >= 0) p.far = Math.max(p.far, Math.abs(to - lineY[p.last]));
+  if (p.skip >= 0 && Math.abs(to - lineY[p.skip]) > gapY * 0.5) p.skip = -1;
+}
+
+function up(e) {
+  const p = pointers.get(e.pointerId);
+  if (!p) return;
+  pointers.delete(e.pointerId);
+  if (p.pad) {
+    chordHolds.splice(chordHolds.indexOf(e.pointerId), 1);
+    if (chordHolds.length) setChord(pointers.get(chordHolds.at(-1)).pad);
+    else if (!latchEl.checked) setChord(null);
+  } else if (p.menu && e.type === 'pointerup') cover.hidden = false;
+  wake();
+}
+
+function releaseAll() {
+  pointers.clear();
+  chordHolds.length = 0;
+  if (!latchEl.checked) setChord(null);
+}
+
+const play = $('play');
+play.addEventListener('pointerdown', down);
+addEventListener('pointermove', e => { if (!sawRaw || e.pointerType === 'mouse') move(e); });
+// Chrome can report touches before the next screen refresh: lower latency.
+addEventListener('pointerrawupdate', e => {
+  if (e.pointerType === 'mouse') return;
+  sawRaw = true;
+  move(e);
+});
+addEventListener('pointerup', up);
+addEventListener('pointercancel', up);
+addEventListener('blur', releaseAll);
+// Stop scrolling, zooming and long-press menus from stealing a touch.
+play.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
+addEventListener('touchmove', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('gesturestart', e => e.preventDefault());
+
+/* ---------- Start screen ---------- */
+
+const store = {
+  get: k => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
+};
+latchEl.checked = store.get('latch') === '1';
+latchEl.addEventListener('change', () => {
+  store.set('latch', latchEl.checked ? '1' : '0');
+  if (!latchEl.checked) setChord(null);
+});
+
+buzzEl.checked = store.get('buzz') !== '0';
+buzzEl.addEventListener('change', () => store.set('buzz', buzzEl.checked ? '1' : '0'));
+buzzEl.parentElement.hidden = !canBuzz;
+
+let ready = false;
+async function prepare() {
+  startEl.disabled = true;
+  try {
+    await loadNotes(p => { startEl.textContent = `Tuning ${Math.round(p * 100)}%`; });
+    ready = true;
+    startEl.textContent = 'Play';
+  } catch {
+    startEl.textContent = 'No connection. Try again';
+  }
+  startEl.disabled = false;
+}
+
+startEl.addEventListener('click', async () => {
+  if (!ready) { prepare(); return; }
+  wake();
+  cover.hidden = true;
+  if (!matchMedia('(pointer: coarse)').matches || document.fullscreenElement) return;
+  try {
+    await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    await screen.orientation.lock('landscape');
+  } catch { /* not available on iPhone: the page still works */ }
+});
+
+addEventListener('resize', () => { releaseAll(); layout(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
+layout();
+prepare();
+
+if ('serviceWorker' in navigator && isSecureContext) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}

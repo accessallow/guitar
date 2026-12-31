@@ -1,0 +1,87 @@
+* { box-sizing: border-box; margin: 0; }
+
+html, body {
+  position: fixed; inset: 0; overflow: hidden; overscroll-behavior: none;
+  background: #1f130b; color: #f9ead0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-user-select: none; user-select: none;
+  -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+}
+
+/* The stage is always landscape. On an upright phone, app.js turns it a
+   quarter so it also works with rotation lock on. */
+#stage {
+  position: absolute; left: 0; top: 0; transform-origin: 0 0;
+  --l: env(safe-area-inset-left); --r: env(safe-area-inset-right);
+  --t: env(safe-area-inset-top); --b: env(safe-area-inset-bottom);
+}
+#stage.turned {
+  --l: env(safe-area-inset-top); --r: env(safe-area-inset-bottom);
+  --t: env(safe-area-inset-right); --b: env(safe-area-inset-left);
+}
+
+#play {
+  position: absolute; inset: 0; display: grid; gap: 14px;
+  grid-template-columns: 58fr 42fr;
+  padding: calc(8px + var(--t)) calc(10px + var(--r)) calc(8px + var(--b)) calc(10px + var(--l));
+}
+
+#chords {
+  display: grid; gap: 5px; min-height: 0; min-width: 0;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-rows: repeat(3, minmax(0, 34fr)) 4px repeat(3, minmax(0, 50fr));
+}
+.pad {
+  display: grid; place-items: center; min-width: 0; min-height: 0;
+  border: 1px solid #7a5636; border-radius: 11px;
+  font-weight: 600; font-size: 20px;
+}
+.pad.small { font-size: 15px; }
+.major { background: #643b1c; } .major.small { background: #4a2c17; }
+.minor { background: #4d364e; } .minor.small { background: #3a2a3a; }
+.seventh { background: #3b4a35; } .seventh.small { background: #2c3728; }
+.pad.on { background: #f2a33a; border-color: #ffd48a; color: #241207; }
+
+#body {
+  position: relative; overflow: hidden; border-radius: 18px; min-width: 0; min-height: 0;
+  background:
+    radial-gradient(circle closest-side at 50% 50%,
+      #150b06 0 66%, #8f5829 66.6% 69%, #4b2a12 69.6% 74%, #8f5829 74.6% 76%, #e2b877 76.6% 78%, transparent 78.6%),
+    repeating-linear-gradient(2deg, #8f5829 0 13px, #8a5426 15px 22px, #935c2c 25px 37px, #8f5829 40px);
+}
+.string { position: absolute; left: 0; right: 0; height: 0; pointer-events: none; }
+.string.muted { opacity: .25; }
+.string b { position: absolute; left: 0; right: 0; top: 0; transform: translateY(-50%); }
+.wound b { background: linear-gradient(#f0c88c, #dba968 45%, #9a6c38); }
+.plain b { background: linear-gradient(#fff, #e6dccb); }
+/* The blur of a vibrating string: widest in the middle, still at the ends. */
+.string i {
+  position: absolute; left: -2%; right: -2%; top: -17px; height: 34px; border-radius: 50%;
+  background: linear-gradient(#fff1cf, rgb(255 212 138 / 40%) 22% 78%, #fff1cf);
+  transform: scaleY(0); opacity: 0; will-change: transform, opacity;
+}
+
+#menu {
+  position: absolute; right: 0; top: 0; width: 40px; height: 36px;
+  display: flex; flex-direction: column; gap: 3px; align-items: center; justify-content: center;
+  background: #1f130b; border-radius: 0 0 0 12px;
+}
+#menu i { width: 15px; height: 2px; border-radius: 1px; background: #d8b78c; }
+
+#cover {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  background: rgb(15 8 4 / 93%); touch-action: manipulation;
+}
+#cover[hidden] { display: none; }
+.card { text-align: center; padding: 8px; line-height: 1.4; }
+.card h1 { font-size: 26px; margin-bottom: 6px; }
+#start {
+  margin: 12px 0 8px; padding: 13px 56px; border: 0; border-radius: 26px;
+  background: #f2a33a; color: #241207; font-family: inherit; font-size: 19px; font-weight: 600;
+}
+.card label { display: flex; gap: 9px; align-items: center; justify-content: center; min-height: 40px; }
+.card label[hidden] { display: none; }
+#start:disabled { background: #6b4a2c; color: #f9ead0; }
+.card input { width: 20px; height: 20px; accent-color: #f2a33a; }
+.hint { font-size: 13px; color: #d8b78c; }

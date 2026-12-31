@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Campfire Guitar</title>
+<meta name="description" content="A virtual guitar for your phone: hold a chord, strum the strings.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1f130b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Campfire">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+<link rel="modulepreload" href="chords.js">
+<link rel="preload" href="notes.bin" as="fetch" crossorigin>
+</head>
+<body>
+<div id="stage">
+  <div id="play">
+    <div id="chords" aria-label="Chords"></div>
+    <div id="body" aria-label="Strings">
+      <div id="menu" aria-hidden="true"><i></i><i></i><i></i></div>
+    </div>
+  </div>
+  <div id="cover">
+    <div class="card">
+      <h1>Campfire Guitar</h1>
+      <p>Hold a chord with your left thumb.<br>Strum the strings with your right.</p>
+      <button id="start" type="button" disabled>Tuning</button>
+      <label><input id="latch" type="checkbox"> Keep the last chord when I let go</label>
+      <label><input id="buzz" type="checkbox"> Feel the strings (phone vibration)</label>
+      <p class="hint">Hold your phone sideways. Bluetooth headphones add a delay.<br>Guitar recordings: FluidR3 by Frank Wen, CC BY 3.0</p>
+    </div>
+  </div>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+# Campfire Guitar
+
+A guitar for your phone: hold a chord with one thumb, strum with the other.
+
+**Play: https://accessallow.github.io/guitar/**
+
+All 36 major, minor and 7th chords are on one screen. Works offline after the first visit.
+To install it, use "Add to Home Screen" in your phone's browser menu.
+
+Plain HTML, CSS and JavaScript, no build step. Check the chords with `node test.mjs`.
+
+## Credits
+
+`notes.bin` contains acoustic steel guitar recordings from the FluidR3 GM soundfont by Frank Wen,
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/us/), as MP3s from
+[midi-js-soundfonts](https://github.com/gleitz/midi-js-soundfonts). The app trims, levels and fine-tunes them.

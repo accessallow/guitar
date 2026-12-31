@@ -29,9 +29,13 @@
     <div class="card">
       <h1>Campfire Guitar</h1>
       <p>Hold a chord with your left thumb.<br>Strum the strings with your right.</p>
-      <button id="start" type="button" disabled>Tuning</button>
+      <div class="buttons">
+        <button id="start" type="button" disabled>Tuning</button>
+        <button id="lock" type="button">Lock phone bars</button>
+      </div>
       <label><input id="latch" type="checkbox"> Keep the last chord when I let go</label>
       <label><input id="buzz" type="checkbox"> Feel the strings (phone vibration)</label>
+      <p class="hint" id="iphone" hidden>To hide the bars on iPhone: Share, then Add to Home Screen, and open it from there.</p>
       <p class="hint">Hold your phone sideways. Bluetooth headphones add a delay.<br>Guitar recordings: FluidR3 by Frank Wen, CC BY 3.0</p>
     </div>
   </div>

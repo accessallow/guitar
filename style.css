@@ -76,8 +76,17 @@ html, body {
 #cover[hidden] { display: none; }
 .card { text-align: center; padding: 8px; line-height: 1.4; }
 .card h1 { font-size: 26px; margin-bottom: 6px; }
+/* Locked: strums start further from the edges, where phones listen for swipes. */
+.locked #body { margin: 22px 0; }
+
+.buttons { display: flex; gap: 12px; justify-content: center; margin: 12px 0 8px; }
+#lock {
+  padding: 0 20px; border: 1.5px solid #d8b78c; border-radius: 26px;
+  background: none; color: #f9ead0; font-family: inherit; font-size: 16px;
+}
+#lock[hidden] { display: none; }
 #start {
-  margin: 12px 0 8px; padding: 13px 56px; border: 0; border-radius: 26px;
+  padding: 13px 48px; border: 0; border-radius: 26px;
   background: #f2a33a; color: #241207; font-family: inherit; font-size: 19px; font-weight: 600;
 }
 .card label { display: flex; gap: 9px; align-items: center; justify-content: center; min-height: 40px; }

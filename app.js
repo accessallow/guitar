@@ -2,7 +2,7 @@ import { CHORDS, OPEN, OPEN_MIDI, ROWS } from './chords.js';
 
 const $ = id => document.getElementById(id);
 const stage = $('stage'), chordsEl = $('chords'), bodyEl = $('body'), menuEl = $('menu');
-const cover = $('cover'), latchEl = $('latch'), buzzEl = $('buzz'), startEl = $('start');
+const cover = $('cover'), latchEl = $('latch'), buzzEl = $('buzz'), startEl = $('start'), lockEl = $('lock');
 const canBuzz = 'vibrate' in navigator && matchMedia('(pointer: coarse)').matches;
 
 /* ---------- Sound ---------- */
@@ -347,16 +347,57 @@ startEl.addEventListener('click', async () => {
   if (!ready) { prepare(); return; }
   wake();
   cover.hidden = true;
-  if (!matchMedia('(pointer: coarse)').matches || document.fullscreenElement) return;
-  try {
-    await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
-    await screen.orientation.lock('landscape');
-  } catch { /* not available on iPhone: the page still works */ }
+  if (locked) hideBars();
 });
 
-addEventListener('resize', () => { releaseAll(); layout(); });
+/* ---------- Lock: keep the phone's own bars away while playing ---------- */
+
+const root = document.documentElement;
+const canFull = !!root.requestFullscreen;
+const installed = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone === true;
+const touchScreen = matchMedia('(pointer: coarse)').matches;
+let locked = touchScreen && store.get('lock') !== '0';
+let entering = false;
+
+async function hideBars() {
+  // A stray back swipe then uses up this entry instead of closing the app.
+  if (history.state !== 'playing') history.pushState('playing', '');
+  if (!canFull || document.fullscreenElement || entering) return;
+  entering = true;
+  try {
+    await root.requestFullscreen({ navigationUI: 'hide' });
+    await screen.orientation.lock('landscape');
+  } catch { /* refused by this browser: the page still works */ }
+  entering = false;
+}
+
+function showLock() {
+  lockEl.textContent = locked ? 'Unlock phone bars' : 'Lock phone bars';
+  stage.classList.toggle('locked', locked);
+  $('iphone').hidden = !(locked && !canFull && !installed);
+  layout();
+}
+
+lockEl.hidden = !touchScreen;
+lockEl.addEventListener('click', () => {
+  locked = !locked;
+  store.set('lock', locked ? '1' : '0');
+  showLock();
+  if (locked) hideBars();
+  else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+});
+// If the bars came back, the next touch hides them again.
+play.addEventListener('pointerup', () => { if (locked && cover.hidden) hideBars(); });
+addEventListener('popstate', () => { if (locked && cover.hidden) history.pushState('playing', ''); });
+
+// Bars sliding in or out resize the page: keep held chords unless it was turned.
+addEventListener('resize', () => {
+  const was = turned;
+  layout();
+  if (turned !== was) releaseAll();
+});
 document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
-layout();
+showLock();
 prepare();
 
 if ('serviceWorker' in navigator && isSecureContext) {

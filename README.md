@@ -4,7 +4,7 @@ A guitar for your phone: hold a chord with one thumb, strum with the other.
 
 **Play: https://accessallow.github.io/guitar/**
 
-All 36 major, minor and 7th chords are on one screen. Works offline after the first visit.
+All 36 major, minor and 7th chords are on one screen. Hold sus4, m7 or maj7 with a chord for 36 more. Works offline after the first visit.
 To install it, use "Add to Home Screen" in your phone's browser menu.
 
 Plain HTML, CSS and JavaScript, no build step. Check the chords with `node test.mjs`.

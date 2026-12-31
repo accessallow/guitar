@@ -9,11 +9,29 @@ const SHAPES = {
   F7: '131211', C7: 'x32310', G7: '320001', D7: 'xx0212', A7: 'x02020', E7: '020100',
 };
 
+// Shapes for the three add-on buttons, by root: C, C#, D, ... B.
+const ADD_ONS = {
+  sus4: ['x33011', 'x46674', 'xx0233', 'x68896', '022200', '133311', '244422', '330013', '466644', 'x02230', 'x13341', 'x24452'],
+  m7: ['x35343', 'x46454', 'xx0211', 'x68676', '022030', '131111', '242222', '353333', '464444', 'x02010', 'x13121', 'x24232'],
+  maj7: ['x32000', 'x46564', 'xx0222', 'xx1333', '021100', '1x3210', '2x3322', '320002', '4x5544', 'x02120', 'x13231', 'x24342'],
+};
+const toFrets = s => [...s].map(c => (c === 'x' ? -1 : +c));
+
 export const OPEN_MIDI = [40, 45, 50, 55, 59, 64]; // E2 A2 D3 G3 B3 E4
 export const OPEN = [0, 0, 0, 0, 0, 0];
 export const CHORDS = Object.fromEntries(
-  Object.entries(SHAPES).map(([name, s]) => [name, [...s].map(c => (c === 'x' ? -1 : +c))]),
+  Object.entries(SHAPES).map(([name, s]) => [name, toFrets(s)]),
 );
+
+export const ADD_ON_NAMES = Object.keys(ADD_ONS);
+
+const SEMITONE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+// The add-on goes on the chord's root: F, Fm or F7 with maj7 all give Fmaj7.
+export function withAddOn(chord, addOn) {
+  const root = chord.match(/^[A-G][#b]?/)[0];
+  const n = (SEMITONE[root[0]] + (root[1] === '#' ? 1 : root[1] === 'b' ? 11 : 0)) % 12;
+  return { name: root + addOn, frets: toFrets(ADD_ONS[addOn][n]) };
+}
 
 // Screen order, top to bottom. Less-used chords are the small rows.
 export const ROWS = [

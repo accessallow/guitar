@@ -23,13 +23,13 @@ html, body {
 
 #play {
   position: absolute; inset: 0; display: grid; gap: 14px;
-  grid-template-columns: 58fr 42fr;
+  grid-template-columns: 66fr 34fr;
   padding: calc(8px + var(--t)) calc(10px + var(--r)) calc(8px + var(--b)) calc(10px + var(--l));
 }
 
 #chords {
   display: grid; gap: 5px; min-height: 0; min-width: 0;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: minmax(0, .8fr) repeat(6, minmax(0, 1fr));
   grid-template-rows: repeat(3, minmax(0, 34fr)) 4px repeat(3, minmax(0, 50fr));
 }
 .pad {
@@ -41,6 +41,13 @@ html, body {
 .major { background: #643b1c; } .major.small { background: #4a2c17; }
 .minor { background: #4d364e; } .minor.small { background: #3a2a3a; }
 .seventh { background: #3b4a35; } .seventh.small { background: #2c3728; }
+.pad.long { font-size: clamp(11px, 1.9vmax, 16px); }
+#addons { grid-area: 1 / 1 / -1 / 2; display: grid; gap: 5px; grid-auto-rows: minmax(0, 1fr); margin-right: 3px; }
+.addon {
+  display: grid; place-items: center; min-width: 0; border: 1px solid #b08a5a; border-radius: 11px;
+  background: #2a1a10; color: #ffd48a; font-weight: 600; font-size: clamp(12px, 1.9vmax, 16px);
+}
+.addon.on { background: #f2a33a; border-color: #ffd48a; color: #241207; }
 .pad.on { background: #f2a33a; border-color: #ffd48a; color: #241207; }
 
 #body {

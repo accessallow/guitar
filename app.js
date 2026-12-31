@@ -1,4 +1,4 @@
-import { CHORDS, OPEN, OPEN_MIDI, ROWS } from './chords.js';
+import { ADD_ON_NAMES, CHORDS, OPEN, OPEN_MIDI, ROWS, withAddOn } from './chords.js';
 
 const $ = id => document.getElementById(id);
 const stage = $('stage'), chordsEl = $('chords'), bodyEl = $('body'), menuEl = $('menu');
@@ -122,23 +122,65 @@ const wake = () => { if (ctx.state !== 'running') ctx.resume().catch(() => {}); 
 /* ---------- Chords ---------- */
 
 let frets = OPEN;
-let current = null;
+let current = null; // chord pad in use
+let addOn = null; // add-on button in use
 const pads = [];
 ROWS.forEach((row, r) => row.chords.forEach((name, c) => {
   const el = document.createElement('div');
   el.className = `pad ${row.type}${row.small ? ' small' : ''}`;
-  el.style.gridArea = `${r < 3 ? r + 1 : r + 2} / ${c + 1}`;
+  el.style.gridArea = `${r < 3 ? r + 1 : r + 2} / ${c + 2}`;
   el.textContent = name;
   chordsEl.append(el);
   pads.push({ name, el, x: 0, y: 0, w: 0, h: 0 });
 }));
 
-function setChord(pad) {
-  if (pad === current) return;
-  current?.el.classList.remove('on');
-  pad?.el.classList.add('on');
+const addOnsEl = document.createElement('div');
+addOnsEl.id = 'addons';
+chordsEl.append(addOnsEl);
+const addOns = ADD_ON_NAMES.map(name => {
+  const el = document.createElement('div');
+  el.className = 'addon';
+  el.textContent = name;
+  addOnsEl.append(el);
+  return { name, el, isAddOn: true, x: 0, y: 0, w: 0, h: 0 };
+});
+const keys = [...pads, ...addOns];
+
+function clearChord() {
+  if (current) { current.el.classList.remove('on', 'long'); current.el.textContent = current.name; }
+  addOn?.el.classList.remove('on');
+  current = addOn = null;
+}
+
+// Works out the chord from every finger that is down. The newest finger wins.
+function updateChord() {
+  let pad = null, extra = null;
+  for (const id of chordHolds) {
+    const p = pointers.get(id);
+    pad = p.pad ?? pad;
+    extra = p.addOn ?? extra;
+  }
+  if (latchEl.checked) {
+    pad ??= current;
+    if (pad === current) extra ??= addOn;
+  }
+  if (pad === current && extra === addOn) return;
+
+  clearChord();
   current = pad;
-  frets = pad ? CHORDS[pad.name] : OPEN;
+  addOn = extra;
+  addOn?.el.classList.add('on');
+  frets = OPEN;
+  if (pad) {
+    pad.el.classList.add('on');
+    frets = CHORDS[pad.name];
+    if (extra) {
+      const chord = withAddOn(pad.name, extra.name);
+      frets = chord.frets;
+      pad.el.textContent = chord.name;
+      pad.el.classList.add('long');
+    }
+  }
   showMuted();
 }
 
@@ -157,7 +199,7 @@ function layout() {
   stage.style.transform = turned ? `translateX(${w}px) rotate(90deg)` : '';
 
   // offset* values ignore the quarter turn, so they are stage coordinates.
-  for (const p of pads) {
+  for (const p of keys) {
     p.x = p.el.offsetLeft; p.y = p.el.offsetTop; p.w = p.el.offsetWidth; p.h = p.el.offsetHeight;
   }
   stringsX = bodyEl.offsetLeft; stringsY = bodyEl.offsetTop;
@@ -206,9 +248,9 @@ let sawRaw = false;
 const toStage = e => (turned ? [e.clientY, viewW - e.clientX] : [e.clientX, e.clientY]);
 
 // Nearest pad, so a thumb landing in a gap still gets a chord.
-function padAt(x, y) {
+function keyAt(x, y) {
   let best = null, bestD = Infinity;
-  for (const p of pads) {
+  for (const p of keys) {
     const dx = Math.max(p.x - x, 0, x - p.x - p.w), dy = Math.max(p.y - y, 0, y - p.y - p.h);
     const d = dx * dx + dy * dy;
     if (d < bestD) { bestD = d; best = p; }
@@ -216,15 +258,35 @@ function padAt(x, y) {
   return best;
 }
 
+// Bars, cutouts and flips can move the buttons without any resize event.
+function checkLayout() {
+  const a = pads[0], b = pads.at(-1);
+  if (a.el.offsetLeft !== a.x || a.el.offsetTop !== a.y || b.el.offsetLeft !== b.x || b.el.offsetTop !== b.y ||
+    bodyEl.offsetLeft !== stringsX || bodyEl.offsetTop !== stringsY) layout();
+}
+
+// A thumb rolls a little while the other hand strums. Only a clear slide, well
+// inside another button, changes the chord.
+function slidOnto(key, p, x, y) {
+  const dx = key.w * 0.25, dy = key.h * 0.25;
+  return x > key.x + dx && x < key.x + key.w - dx && y > key.y + dy && y < key.y + key.h - dy &&
+    Math.hypot(x - p.x, y - p.y) > Math.min(key.w, key.h) * 0.45;
+}
+
 function down(e) {
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   wake();
+  checkLayout();
   const [x, y] = toStage(e);
   if (x < splitX) {
-    const pad = padAt(x, y);
-    pointers.set(e.pointerId, { pad });
+    const key = keyAt(x, y);
+    // A fresh press gives the plain chord, even if an add-on was kept on.
+    if (key === current && addOn && !chordHolds.length) clearChord();
+    pointers.set(e.pointerId, {
+      chord: true, x, y, key, pad: key.isAddOn ? null : key, addOn: key.isAddOn ? key : null, sticky: !!key.isAddOn,
+    });
     chordHolds.push(e.pointerId);
-    setChord(pad);
+    updateChord();
     return;
   }
   const p = { y: y - stringsY, t: e.timeStamp, skip: -1, last: -1, far: 0, menu: false, x0: x, y0: y };
@@ -242,11 +304,19 @@ function move(e) {
   const p = pointers.get(e.pointerId);
   if (!p) return;
   const [x, y] = toStage(e);
-  if (p.pad) {
-    const pad = padAt(x, y);
-    if (pad !== p.pad) {
-      p.pad = pad;
-      if (chordHolds.at(-1) === e.pointerId) setChord(pad);
+  if (p.chord) {
+    const key = keyAt(x, y);
+    if (key !== p.key && slidOnto(key, p, x, y)) {
+      p.key = key;
+      p.x = x;
+      p.y = y;
+      if (key.isAddOn) p.addOn = key;
+      else {
+        p.pad = key;
+        // Started on an add-on, then slid onto a chord: one thumb plays both.
+        if (!p.sticky) p.addOn = null;
+      }
+      updateChord();
     }
     return;
   }
@@ -282,10 +352,9 @@ function up(e) {
   const p = pointers.get(e.pointerId);
   if (!p) return;
   pointers.delete(e.pointerId);
-  if (p.pad) {
+  if (p.chord) {
     chordHolds.splice(chordHolds.indexOf(e.pointerId), 1);
-    if (chordHolds.length) setChord(pointers.get(chordHolds.at(-1)).pad);
-    else if (!latchEl.checked) setChord(null);
+    updateChord();
   } else if (p.menu && e.type === 'pointerup') cover.hidden = false;
   wake();
 }
@@ -293,10 +362,12 @@ function up(e) {
 function releaseAll() {
   pointers.clear();
   chordHolds.length = 0;
-  if (!latchEl.checked) setChord(null);
+  updateChord();
 }
 
 const play = $('play');
+// First finger down: anything still listed is a lift the phone never reported.
+play.addEventListener('pointerdown', e => { if (e.isPrimary && pointers.size) releaseAll(); });
 play.addEventListener('pointerdown', down);
 addEventListener('pointermove', e => { if (!sawRaw || e.pointerType === 'mouse') move(e); });
 // Chrome can report touches before the next screen refresh: lower latency.
@@ -323,7 +394,7 @@ const store = {
 latchEl.checked = store.get('latch') === '1';
 latchEl.addEventListener('change', () => {
   store.set('latch', latchEl.checked ? '1' : '0');
-  if (!latchEl.checked) setChord(null);
+  updateChord();
 });
 
 buzzEl.checked = store.get('buzz') !== '0';
@@ -397,6 +468,11 @@ addEventListener('resize', () => {
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
 showLock();
+if (window.ResizeObserver) {
+  const watch = new ResizeObserver(checkLayout);
+  watch.observe(chordsEl);
+  watch.observe(bodyEl);
+}
 prepare();
 
 if ('serviceWorker' in navigator && isSecureContext) {

@@ -2,6 +2,7 @@ import { ADD_ON_NAMES, CHORDS, OPEN, OPEN_MIDI, ROWS, withAddOn } from './chords
 
 const $ = id => document.getElementById(id);
 const stage = $('stage'), chordsEl = $('chords'), bodyEl = $('body'), menuEl = $('menu');
+const hitsEl = $('hits'), hits = [...hitsEl.children]; // Up, Down
 const cover = $('cover'), latchEl = $('latch'), buzzEl = $('buzz'), startEl = $('start'), lockEl = $('lock');
 const canBuzz = 'vibrate' in navigator && matchMedia('(pointer: coarse)').matches;
 
@@ -88,7 +89,7 @@ const outs = OPEN_MIDI.map((_, i) => {
 });
 
 const voices = new Array(6).fill(null);
-function pluck(string, vel, delay = 0) {
+function pluck(string, vel, delay = 0, buzz = true) {
   const fret = frets[string];
   if (fret < 0) return;
   const t = ctx.currentTime + delay;
@@ -113,8 +114,25 @@ function pluck(string, vel, delay = 0) {
     gain.disconnect();
     if (voices[string] === voice) voices[string] = null;
   };
-  shake(string, vel);
+  shake(string, vel, delay);
+  if (buzz) buzzPhone(vel);
+}
+
+function buzzPhone(vel) {
   if (canBuzz && buzzEl.checked) navigator.vibrate(8 + Math.round(vel * 8));
+}
+
+// A whole strum from one tap: down runs thick to thin, up runs thin to thick.
+function strum(isDown) {
+  const vel = (isDown ? 0.85 : 0.7) * (0.93 + Math.random() * 0.14); // no two strums identical
+  const gap = 0.009 + Math.random() * 0.004;
+  let n = 0;
+  for (let k = 0; k < 6; k++) {
+    const i = isDown ? k : 5 - k;
+    if (frets[i] >= 0) pluck(i, vel * (0.94 + Math.random() * 0.08), gap * n++, false);
+    else voices[i]?.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.03); // not in this chord: stop it ringing
+  }
+  buzzPhone(vel);
 }
 
 const wake = () => { if (ctx.state !== 'running') ctx.resume().catch(() => {}); };
@@ -125,12 +143,18 @@ let frets = OPEN;
 let current = null; // chord pad in use
 let addOn = null; // add-on button in use
 const pads = [];
+const lastRow = document.createElement('div');
+lastRow.id = 'last';
+chordsEl.append(lastRow);
 ROWS.forEach((row, r) => row.chords.forEach((name, c) => {
   const el = document.createElement('div');
   el.className = `pad ${row.type}${row.small ? ' small' : ''}`;
-  el.style.gridArea = `${r < 3 ? r + 1 : r + 2} / ${c + 2}`;
   el.textContent = name;
-  chordsEl.append(el);
+  if (r === ROWS.length - 1) lastRow.append(el);
+  else {
+    el.style.gridArea = `${r < 3 ? r + 1 : r + 2} / ${c + 2}`;
+    chordsEl.append(el);
+  }
   pads.push({ name, el, x: 0, y: 0, w: 0, h: 0 });
 }));
 
@@ -144,7 +168,14 @@ const addOns = ADD_ON_NAMES.map(name => {
   addOnsEl.append(el);
   return { name, el, isAddOn: true, x: 0, y: 0, w: 0, h: 0 };
 });
-const keys = [...pads, ...addOns];
+const modeEl = document.createElement('div');
+modeEl.id = 'mode';
+modeEl.innerHTML = '<span>Strum</span><span>Strings</span>';
+const modeKey = { el: modeEl, isMode: true, x: 0, y: 0, w: 0, h: 0 };
+const keys = [...pads, ...addOns, modeKey];
+hits.forEach((el, i) => {
+  el.innerHTML = `<svg viewBox="0 0 48 48"><path d="${i ? 'M24 6v36M10 28l14 14 14-14' : 'M24 42V6M10 20 24 6l14 14'}"/></svg>${i ? 'Down' : 'Up'}`;
+});
 
 function clearChord() {
   if (current) { current.el.classList.remove('on', 'long'); current.el.textContent = current.name; }
@@ -220,11 +251,11 @@ const strings = OPEN_MIDI.map((_, i) => {
   el.className = `string ${i < 3 ? 'wound' : 'plain'}`;
   line.style.height = `${5.5 - i * 0.8}px`;
   el.append(blur, line);
-  bodyEl.insertBefore(el, menuEl);
+  bodyEl.insertBefore(el, hitsEl);
   return { el, blur, swing: null };
 });
 
-function shake(i, vel) {
+function shake(i, vel, delay) {
   const s = strings[i], size = 0.35 + vel * 0.65;
   s.swing?.cancel();
   const steps = [];
@@ -232,7 +263,7 @@ function shake(i, vel) {
     const left = Math.exp(-k / 5.5) * (1 - k / 16);
     steps.push({ transform: `scaleY(${(size * left * (k % 2 ? 0.72 : 1)).toFixed(3)})`, opacity: Math.min(1, 0.35 + left).toFixed(2) });
   }
-  s.swing = s.blur.animate(steps, { duration: 1500 - i * 130 });
+  s.swing = s.blur.animate(steps, { duration: 1500 - i * 130, delay: delay * 1000 });
 }
 
 function showMuted() {
@@ -280,6 +311,11 @@ function down(e) {
   const [x, y] = toStage(e);
   if (x < splitX) {
     const key = keyAt(x, y);
+    if (key.isMode) {
+      pointers.set(e.pointerId, { idle: true });
+      setMode(!strumming);
+      return;
+    }
     // A fresh press gives the plain chord, even if an add-on was kept on.
     if (key === current && addOn && !chordHolds.length) clearChord();
     pointers.set(e.pointerId, {
@@ -292,6 +328,15 @@ function down(e) {
   const p = { y: y - stringsY, t: e.timeStamp, skip: -1, last: -1, far: 0, menu: false, x0: x, y0: y };
   pointers.set(e.pointerId, p);
   if (e.target === menuEl || menuEl.contains(e.target)) { p.menu = true; return; }
+  if (strumming) {
+    p.idle = true; // one strum per tap, however the thumb moves after it
+    if (y < stringsY - 8) return; // near the menu
+    const isDown = stacked ? y >= stringsY + stringsH / 2 : x >= stringsX + stringsW / 2;
+    p.hit = hits[+isDown];
+    strum(isDown);
+    p.hit.classList.add('on');
+    return;
+  }
   // Landing on a string picks it. Landing between strings waits for the strum.
   const i = Math.round((p.y - lineY[0]) / gapY);
   if (i >= 0 && i < 6 && Math.abs(p.y - lineY[i]) < gapY * 0.32) {
@@ -302,11 +347,11 @@ function down(e) {
 
 function move(e) {
   const p = pointers.get(e.pointerId);
-  if (!p) return;
+  if (!p || p.idle) return;
   const [x, y] = toStage(e);
   if (p.chord) {
     const key = keyAt(x, y);
-    if (key !== p.key && slidOnto(key, p, x, y)) {
+    if (key !== p.key && !key.isMode && slidOnto(key, p, x, y)) {
       p.key = key;
       p.x = x;
       p.y = y;
@@ -348,10 +393,17 @@ function move(e) {
   if (p.skip >= 0 && Math.abs(to - lineY[p.skip]) > gapY * 0.5) p.skip = -1;
 }
 
+// A strum button stays lit while any finger is on it.
+function showHits() {
+  const lit = new Set([...pointers.values()].map(p => p.hit));
+  for (const el of hits) el.classList.toggle('on', lit.has(el));
+}
+
 function up(e) {
   const p = pointers.get(e.pointerId);
   if (!p) return;
   pointers.delete(e.pointerId);
+  showHits();
   if (p.chord) {
     chordHolds.splice(chordHolds.indexOf(e.pointerId), 1);
     updateChord();
@@ -361,6 +413,7 @@ function up(e) {
 
 function releaseAll() {
   pointers.clear();
+  showHits();
   chordHolds.length = 0;
   updateChord();
 }
@@ -391,6 +444,33 @@ const store = {
   get: k => { try { return localStorage.getItem(k); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
 };
+// Strum: two buttons play the whole chord. Strings: drag across them, or pick one.
+let strumming;
+function setMode(on) {
+  strumming = on;
+  stage.classList.toggle('strum', on);
+  store.set('mode', on ? 'strum' : 'strings');
+  // Fingers already on the wood do nothing in the new mode. Held chords stay.
+  for (const p of pointers.values()) if (!p.chord) { p.idle = true; p.hit = null; }
+  showHits();
+}
+setMode(store.get('mode') !== 'strings');
+
+// Two-way choices on the start screen. The first button is the default.
+function choice(id, apply) {
+  const buttons = [...$(id).querySelectorAll('button')];
+  const set = value => {
+    for (const b of buttons) b.setAttribute('aria-pressed', b.value === value);
+    apply(value);
+    layout();
+  };
+  for (const b of buttons) b.addEventListener('click', () => { store.set(id, b.value); set(b.value); });
+  set(buttons.find(b => b.value === store.get(id))?.value ?? buttons[0].value);
+}
+let stacked;
+choice('arrows', v => { stacked = v === 'stack'; stage.classList.toggle('stacked', stacked); });
+choice('place', v => (v === 'corner' ? lastRow : addOnsEl).append(modeEl));
+
 latchEl.checked = store.get('latch') === '1';
 latchEl.addEventListener('change', () => {
   store.set('latch', latchEl.checked ? '1' : '0');

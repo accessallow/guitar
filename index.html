@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Campfire Guitar</title>
-<meta name="description" content="A virtual guitar for your phone: hold a chord, strum the strings.">
+<meta name="description" content="A virtual guitar for your phone: hold a chord, tap to strum.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#1f130b">
 <meta name="mobile-web-app-capable" content="yes">
@@ -22,19 +22,24 @@
   <div id="play">
     <div id="chords" aria-label="Chords"></div>
     <div id="body" aria-label="Strings">
-      <div id="menu" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div id="hits"><div class="hit"></div><div class="hit"></div></div>
     </div>
+    <div id="menu" aria-hidden="true"><i></i><i></i><i></i></div>
   </div>
   <div id="cover">
     <div class="card">
       <h1>Campfire Guitar</h1>
-      <p>Hold a chord with your left thumb.<br>Strum the strings with your right.</p>
+      <p>Hold a chord with your left thumb.<br>Tap Up or Down with your right to strum.</p>
       <div class="buttons">
         <button id="start" type="button" disabled>Tuning</button>
         <button id="lock" type="button">Lock phone bars</button>
       </div>
+      <div class="settings">
+        <div class="pick" id="arrows" role="group" aria-label="Strum buttons"><span>Strum buttons</span><button type="button" value="side">Side by side</button><button type="button" value="stack">Stacked</button></div>
+        <div class="pick" id="place" role="group" aria-label="Strum / Strings switch"><span>Mode switch</span><button type="button" value="left">Bottom left</button><button type="button" value="corner">By E7</button></div>
       <label><input id="latch" type="checkbox"> Keep the last chord when I let go</label>
       <label><input id="buzz" type="checkbox"> Feel the strings (phone vibration)</label>
+      </div>
       <p class="hint" id="iphone" hidden>To hide the bars on iPhone: Share, then Add to Home Screen, and open it from there.</p>
       <p class="hint">Hold your phone sideways. Bluetooth headphones add a delay.<br>Guitar recordings: FluidR3 by Frank Wen, CC BY 3.0</p>
     </div>

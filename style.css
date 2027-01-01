@@ -42,6 +42,8 @@ html, body {
 .minor { background: #4d364e; } .minor.small { background: #3a2a3a; }
 .seventh { background: #3b4a35; } .seventh.small { background: #2c3728; }
 .pad.long { font-size: clamp(11px, 1.9vmax, 16px); }
+/* The bottom row makes room for the mode switch when it is placed there. */
+#last { grid-area: 7 / 2 / 8 / -1; display: grid; gap: 5px; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); min-width: 0; min-height: 0; }
 #addons { grid-area: 1 / 1 / -1 / 2; display: grid; gap: 5px; grid-auto-rows: minmax(0, 1fr); margin-right: 3px; }
 .addon {
   display: grid; place-items: center; min-width: 0; border: 1px solid #b08a5a; border-radius: 11px;
@@ -69,12 +71,32 @@ html, body {
   transform: scaleY(0); opacity: 0; will-change: transform, opacity;
 }
 
-#menu {
-  position: absolute; right: 0; top: 0; width: 40px; height: 36px;
-  display: flex; flex-direction: column; gap: 3px; align-items: center; justify-content: center;
-  background: #1f130b; border-radius: 0 0 0 12px;
+/* Strum mode: two buttons over the strings. */
+#hits { position: absolute; inset: 7px; display: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.strum #hits { display: grid; }
+.stacked #hits { grid-template-columns: none; grid-template-rows: repeat(2, minmax(0, 1fr)); }
+.hit {
+  display: grid; place-content: center; justify-items: center; gap: 4px;
+  border: 2px solid #ffd48a; border-radius: 13px; background: rgb(31 19 11 / 72%);
+  font-weight: 600; font-size: 18px;
 }
-#menu i { width: 15px; height: 2px; border-radius: 1px; background: #d8b78c; }
+.hit svg { width: 52px; height: 52px; fill: none; stroke: #ffd48a; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.hit.on { background: rgb(242 163 58 / 85%); color: #241207; }
+.hit.on svg { stroke: #241207; }
+
+#mode {
+  display: grid; align-content: center; gap: 3px; padding: 2px; min-width: 0; text-align: center;
+  border: 2px solid #ffd48a; border-radius: 11px; background: #120a05;
+  font-weight: 600; font-size: clamp(9px, 1.6vmax, 14px);
+}
+#mode span { padding: 3px 0; border-radius: 6px; color: #d8b78c; }
+#stage.strum #mode span:first-child, #stage:not(.strum) #mode span:last-child { background: #ffd48a; color: #241207; }
+
+#menu {
+  position: absolute; right: calc(10px + var(--r)); top: calc(8px + var(--t)); width: 48px; height: 40px;
+  display: flex; flex-direction: column; gap: 4px; align-items: center; justify-content: center;
+}
+#menu i { width: 20px; height: 2px; border-radius: 1px; background: #d8b78c; }
 
 #cover {
   position: absolute; inset: 0; display: grid; place-items: center;
@@ -95,6 +117,19 @@ html, body {
 #start {
   padding: 13px 48px; border: 0; border-radius: 26px;
   background: #f2a33a; color: #241207; font-family: inherit; font-size: 19px; font-weight: 600;
+}
+.settings { display: grid; grid-template-columns: auto auto; justify-content: center; gap: 2px 28px; font-size: 14px; }
+.pick { display: flex; align-items: center; gap: 0; white-space: nowrap; }
+.pick span { margin-right: 8px; }
+.pick button {
+  min-height: 36px; padding: 0 10px; border: 1px solid #d8b78c; border-radius: 9px 0 0 9px;
+  background: none; color: #f9ead0; font: inherit;
+}
+.pick button:last-child { border-left: 0; border-radius: 0 9px 9px 0; }
+.pick button[aria-pressed=true] { background: #f2a33a; color: #241207; font-weight: 600; }
+@media (max-width: 620px) and (orientation: landscape), (max-height: 620px) and (orientation: portrait) {
+  .settings { gap: 0 14px; font-size: 12px; }
+  .pick button { padding: 0 6px; }
 }
 .card label { display: flex; gap: 9px; align-items: center; justify-content: center; min-height: 40px; }
 .card label[hidden] { display: none; }

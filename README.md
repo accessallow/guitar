@@ -1,6 +1,7 @@
 # Campfire Guitar
 
-A guitar for your phone: hold a chord with one thumb, strum with the other.
+A guitar for your phone: hold a chord with one thumb, tap Up or Down with the other to strum it.
+The Strum / Strings switch brings back the strings, to pick them one by one.
 
 **Play: https://accessallow.github.io/guitar/**
 

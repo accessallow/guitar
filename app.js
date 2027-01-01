@@ -88,6 +88,7 @@ const outs = OPEN_MIDI.map((_, i) => {
   return pan;
 });
 
+const brightness = vel => 2200 + 11000 * vel * vel; // soft = mellow, hard = bright
 const voices = new Array(6).fill(null);
 function pluck(string, vel, delay = 0, buzz = true) {
   const fret = frets[string];
@@ -104,11 +105,11 @@ function pluck(string, vel, delay = 0, buzz = true) {
   src.playbackRate.value = RATE[note] * (1 + (Math.random() - 0.5) * 0.001); // no two plucks identical
   tone.type = 'lowpass';
   tone.Q.value = 0.3;
-  tone.frequency.value = 2200 + 11000 * vel * vel; // soft = mellow, hard = bright
+  tone.frequency.value = brightness(vel);
   gain.gain.value = vel;
   src.connect(tone).connect(gain).connect(outs[string]);
   src.start(t);
-  const voice = { src, gain };
+  const voice = { src, gain, tone, at: t };
   voices[string] = voice;
   src.onended = () => {
     gain.disconnect();
@@ -116,6 +117,7 @@ function pluck(string, vel, delay = 0, buzz = true) {
   };
   shake(string, vel, delay);
   if (buzz) buzzPhone(vel);
+  return voice;
 }
 
 function buzzPhone(vel) {
@@ -131,7 +133,7 @@ function evenStrum(order, isDown) {
 }
 
 // Natural feel: what a hand does. `spot` is where the thumb landed on the
-// button, 0 = thick strings, 1 = thin. `rest` is 0 in fast playing, 1 after a pause.
+// button, 0 = thick strings, 1 = thin. How hard it is comes from the press. `rest` is 0 in fast playing, 1 after a pause.
 function naturalStrum(order, isDown, spot, rest, full) {
   let hit = order;
   if (!full && !isDown) {
@@ -141,21 +143,57 @@ function naturalStrum(order, isDown, spot, rest, full) {
   } else if (!full && order.length > 4 && Math.random() < 0.1 + (1 - spot) * 0.3) {
     hit = order.slice(0, -1); // a downstroke that lifts off before the thinnest string
   }
-  const force = (isDown ? 0.84 : 0.72) * (0.86 + rest * 0.2) * vary(0.06);
+  const force = (isDown ? 0.95 : 0.84) * vary(0.06);
   const accent = hit[Math.floor(Math.random() * hit.length)];
-  const length = (0.035 + rest * 0.035 + Math.random() * 0.02) * (isDown ? 1 : 0.85);
+  const length = (0.065 + rest * 0.035 + Math.random() * 0.02) * (isDown ? 1 : 0.85);
   let at = 0;
   return hit.map((string, k) => {
     // The hand starts slowly and speeds up, never quite evenly.
     if (k) at += length * ((k / 5) ** 0.8 - ((k - 1) / 5) ** 0.8) * vary(0.35);
     const lean = 1 + (spot - 0.5) * (string / 5 - 0.5) * 1.1;
     const push = 1 + 0.16 * Math.exp(-(((string - accent) / 1.2) ** 2));
-    return { string, vel: Math.max(0.25, Math.min(1, force * lean * push * vary(0.1))), at };
+    return { string, vel: force * lean * push * vary(0.1), at };
   });
 }
 
+// How long the button is held sets how hard the strum is. The length is only
+// known at the end, and waiting for it would be lag. So a strum starts at once at
+// medium strength and grows while the finger stays. An early lift hurries the
+// strings still to come, makes it all soft, and lets it fade sooner.
+const START = 0.55, SOFT = 0.38, TAP = 60, FULL = 220; // ms: a quick tap, a full press
+function playPress(hits) {
+  const notes = hits.map(h => {
+    const level = START + (1 - START) * Math.min(1, h.at / 0.2);
+    const voice = pluck(h.string, Math.min(1, level * h.vel), h.at, false);
+    voice.gain.gain.setTargetAtTime(Math.min(1.1, h.vel), voice.at, 0.06);
+    voice.tone.frequency.setTargetAtTime(brightness(Math.min(1, h.vel)), voice.at, 0.06);
+    return { ...h, voice };
+  });
+  return held => {
+    const press = Math.max(0, Math.min(1, (held - TAP) / (FULL - TAP)));
+    if (press === 1) return;
+    const now = ctx.currentTime, level = SOFT + (1 - SOFT) * press;
+    let wait = 0;
+    for (const n of notes) {
+      if (voices[n.string] !== n.voice) continue; // a newer strum has this string
+      const vel = Math.min(1, n.vel * level);
+      let { voice } = n;
+      if (voice.at > now) voice = pluck(n.string, vel, wait += 0.004 * vary(0.4), false);
+      else {
+        voice.gain.gain.setTargetAtTime(vel, now, 0.02);
+        voice.tone.frequency.setTargetAtTime(brightness(vel), now, 0.02);
+      }
+      if (press < 0.7) {
+        const fade = 0.4 * 8 ** press;
+        voice.gain.gain.setTargetAtTime(0, Math.max(now, voice.at) + 0.1, fade);
+        voice.src.stop(now + 0.2 + fade * 7);
+      }
+    }
+  };
+}
+
 // A whole strum from one tap: down runs thick to thin, up runs thin to thick.
-// The first string always sounds at once.
+// The first string always sounds at once. Returns what to do when the finger lifts.
 let natural = true, lastStrum = -Infinity, lastFrets = null;
 function strum(isDown, spot, time) {
   const order = (isDown ? [0, 1, 2, 3, 4, 5] : [5, 4, 3, 2, 1, 0]).filter(i => frets[i] >= 0);
@@ -166,8 +204,9 @@ function strum(isDown, spot, time) {
   // Strings that are not in this chord stop ringing.
   voices.forEach((v, i) => { if (frets[i] < 0) v?.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.03); });
   const hits = natural ? naturalStrum(order, isDown, spot, rest, full) : evenStrum(order, isDown);
+  buzzPhone(0.7);
+  if (natural) return playPress(hits);
   for (const h of hits) pluck(h.string, h.vel, h.at, false);
-  buzzPhone(hits[0].vel);
 }
 
 const wake = () => { if (ctx.state !== 'running') ctx.resume().catch(() => {}); };
@@ -371,7 +410,7 @@ function down(e) {
     // How far down the button the thumb landed: near the thick strings or the thin ones.
     const top = stacked && isDown ? stringsH / 2 : 0;
     const spot = (y - stringsY - top) / (stacked ? stringsH / 2 : stringsH);
-    strum(isDown, Math.max(0, Math.min(1, spot)), e.timeStamp);
+    p.lift = strum(isDown, Math.max(0, Math.min(1, spot)), e.timeStamp);
     p.hit.classList.add('on');
     return;
   }
@@ -441,6 +480,7 @@ function up(e) {
   const p = pointers.get(e.pointerId);
   if (!p) return;
   pointers.delete(e.pointerId);
+  p.lift?.(e.timeStamp - p.t);
   showHits();
   if (p.chord) {
     chordHolds.splice(chordHolds.indexOf(e.pointerId), 1);

@@ -1,7 +1,7 @@
 // Offline support. Each release is downloaded whole into its own cache, so a phone
 // never runs a mix of old and new files. It shows up on the next visit.
 // `node test.mjs` checks VERSION and prints the right one after a change.
-const VERSION = '56402b69';
+const VERSION = '10865a6b';
 const CACHE = `campfire-${VERSION}`;
 const FILES = ['./', 'style.css', 'app.js', 'chords.js', 'notes.bin', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 

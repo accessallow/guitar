@@ -160,13 +160,13 @@ function naturalStrum(order, isDown, spot, rest, full) {
 // known at the end, and waiting for it would be lag. So a strum starts at once at
 // medium strength and grows while the finger stays. An early lift hurries the
 // strings still to come, makes it all soft, and lets it fade sooner.
-const START = 0.55, SOFT = 0.38, TAP = 60, FULL = 220; // ms: a quick tap, a full press
+const START = 0.65, SOFT = 0.45, TAP = 50, FULL = 130; // ms: a quick tap, a full press
 function playPress(hits) {
   const notes = hits.map(h => {
-    const level = START + (1 - START) * Math.min(1, h.at / 0.2);
+    const level = START + (1 - START) * Math.min(1, h.at / 0.12);
     const voice = pluck(h.string, Math.min(1, level * h.vel), h.at, false);
-    voice.gain.gain.setTargetAtTime(Math.min(1.1, h.vel), voice.at, 0.06);
-    voice.tone.frequency.setTargetAtTime(brightness(Math.min(1, h.vel)), voice.at, 0.06);
+    voice.gain.gain.setTargetAtTime(Math.min(1.1, h.vel), voice.at, 0.035);
+    voice.tone.frequency.setTargetAtTime(brightness(Math.min(1, h.vel)), voice.at, 0.035);
     return { ...h, voice };
   });
   return held => {
@@ -178,15 +178,15 @@ function playPress(hits) {
       if (voices[n.string] !== n.voice) continue; // a newer strum has this string
       const vel = Math.min(1, n.vel * level);
       let { voice } = n;
-      if (voice.at > now) voice = pluck(n.string, vel, wait += 0.004 * vary(0.4), false);
+      if (voice.at > now) voice = pluck(n.string, vel, wait += 0.01 * vary(0.35), false);
       else {
         voice.gain.gain.setTargetAtTime(vel, now, 0.02);
         voice.tone.frequency.setTargetAtTime(brightness(vel), now, 0.02);
       }
       if (press < 0.7) {
-        const fade = 0.4 * 8 ** press;
-        voice.gain.gain.setTargetAtTime(0, Math.max(now, voice.at) + 0.1, fade);
-        voice.src.stop(now + 0.2 + fade * 7);
+        const fade = 1.2 * 3 ** press;
+        voice.gain.gain.setTargetAtTime(0, Math.max(now, voice.at) + 0.3, fade);
+        voice.src.stop(now + 0.5 + fade * 7);
       }
     }
   };

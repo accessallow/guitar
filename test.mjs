@@ -1,6 +1,7 @@
 // Run with: node test.mjs
 // Checks that every chord has the right notes and every note has a recording.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { ADD_ON_NAMES, CHORDS, OPEN_MIDI, ROWS, withAddOn } from './chords.js';
 
@@ -44,4 +45,14 @@ const bin = readFileSync(new URL('notes.bin', import.meta.url));
 let total = 31 * 4;
 for (let i = 0; i < 31; i++) total += bin.readUInt32LE(i * 4);
 assert.equal(total, bin.length, 'notes.bin is damaged');
+
+// A release only reaches phones when VERSION in sw.js changes.
+const sw = readFileSync(new URL('sw.js', import.meta.url), 'utf8');
+const hash = createHash('sha256');
+for (const f of sw.match(/FILES = \[(.*)\]/)[1].match(/[^', ]+/g)) {
+  const data = readFileSync(new URL(f === './' ? 'index.html' : f, import.meta.url));
+  hash.update(/\.(js|css|svg|webmanifest)$|^\.\/$/.test(f) ? data.toString().replaceAll('\r\n', '\n') : data);
+}
+const version = hash.digest('hex').slice(0, 8);
+assert.equal(sw.match(/VERSION = '(.*)'/)[1], version, `set VERSION in sw.js to '${version}'`);
 console.log(`36 chords and 36 add-on chords correct, notes ${low}-${high} all recorded, notes.bin ${Math.round(bin.length / 1024)} KB.`);

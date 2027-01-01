@@ -122,17 +122,52 @@ function buzzPhone(vel) {
   if (canBuzz && buzzEl.checked) navigator.vibrate(8 + Math.round(vel * 8));
 }
 
-// A whole strum from one tap: down runs thick to thin, up runs thin to thick.
-function strum(isDown) {
-  const vel = (isDown ? 0.85 : 0.7) * (0.93 + Math.random() * 0.14); // no two strums identical
-  const gap = 0.009 + Math.random() * 0.004;
-  let n = 0;
-  for (let k = 0; k < 6; k++) {
-    const i = isDown ? k : 5 - k;
-    if (frets[i] >= 0) pluck(i, vel * (0.94 + Math.random() * 0.08), gap * n++, false);
-    else voices[i]?.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.03); // not in this chord: stop it ringing
+const vary = amount => 1 + (Math.random() * 2 - 1) * amount;
+
+// Even feel: every string of the chord, equally spaced, nearly equal strength.
+function evenStrum(order, isDown) {
+  const vel = (isDown ? 0.85 : 0.7) * vary(0.07), gap = 0.011 * vary(0.18);
+  return order.map((string, k) => ({ string, vel: vel * vary(0.04), at: gap * k }));
+}
+
+// Natural feel: what a hand does. `spot` is where the thumb landed on the
+// button, 0 = thick strings, 1 = thin. `rest` is 0 in fast playing, 1 after a pause.
+function naturalStrum(order, isDown, spot, rest, full) {
+  let hit = order;
+  if (!full && !isDown) {
+    // An upstroke catches the thin strings and rarely gets to the bass.
+    const count = Math.round(3.7 + (0.5 - spot) * 1.6 + rest * 0.6 + (Math.random() - 0.5) * 1.6);
+    hit = order.slice(0, Math.max(3, Math.min(5, count)));
+  } else if (!full && order.length > 4 && Math.random() < 0.1 + (1 - spot) * 0.3) {
+    hit = order.slice(0, -1); // a downstroke that lifts off before the thinnest string
   }
-  buzzPhone(vel);
+  const force = (isDown ? 0.84 : 0.72) * (0.86 + rest * 0.2) * vary(0.06);
+  const accent = hit[Math.floor(Math.random() * hit.length)];
+  const length = (0.035 + rest * 0.035 + Math.random() * 0.02) * (isDown ? 1 : 0.85);
+  let at = 0;
+  return hit.map((string, k) => {
+    // The hand starts slowly and speeds up, never quite evenly.
+    if (k) at += length * ((k / 5) ** 0.8 - ((k - 1) / 5) ** 0.8) * vary(0.35);
+    const lean = 1 + (spot - 0.5) * (string / 5 - 0.5) * 1.1;
+    const push = 1 + 0.16 * Math.exp(-(((string - accent) / 1.2) ** 2));
+    return { string, vel: Math.max(0.25, Math.min(1, force * lean * push * vary(0.1))), at };
+  });
+}
+
+// A whole strum from one tap: down runs thick to thin, up runs thin to thick.
+// The first string always sounds at once.
+let natural = true, lastStrum = -Infinity, lastFrets = null;
+function strum(isDown, spot, time) {
+  const order = (isDown ? [0, 1, 2, 3, 4, 5] : [5, 4, 3, 2, 1, 0]).filter(i => frets[i] >= 0);
+  const rest = Math.max(0, Math.min(1, (time - lastStrum - 180) / 600));
+  const full = frets !== lastFrets; // the first strum of a chord plays all of it
+  lastStrum = time;
+  lastFrets = frets;
+  // Strings that are not in this chord stop ringing.
+  voices.forEach((v, i) => { if (frets[i] < 0) v?.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.03); });
+  const hits = natural ? naturalStrum(order, isDown, spot, rest, full) : evenStrum(order, isDown);
+  for (const h of hits) pluck(h.string, h.vel, h.at, false);
+  buzzPhone(hits[0].vel);
 }
 
 const wake = () => { if (ctx.state !== 'running') ctx.resume().catch(() => {}); };
@@ -333,7 +368,10 @@ function down(e) {
     if (y < stringsY - 8) return; // near the menu
     const isDown = stacked ? y >= stringsY + stringsH / 2 : x >= stringsX + stringsW / 2;
     p.hit = hits[+isDown];
-    strum(isDown);
+    // How far down the button the thumb landed: near the thick strings or the thin ones.
+    const top = stacked && isDown ? stringsH / 2 : 0;
+    const spot = (y - stringsY - top) / (stacked ? stringsH / 2 : stringsH);
+    strum(isDown, Math.max(0, Math.min(1, spot)), e.timeStamp);
     p.hit.classList.add('on');
     return;
   }
@@ -469,6 +507,7 @@ function choice(id, apply) {
 }
 let stacked;
 choice('arrows', v => { stacked = v === 'stack'; stage.classList.toggle('stacked', stacked); });
+choice('feel', v => { natural = v === 'natural'; });
 choice('place', v => (v === 'corner' ? lastRow : addOnsEl).append(modeEl));
 
 latchEl.checked = store.get('latch') === '1';
@@ -480,6 +519,30 @@ latchEl.addEventListener('change', () => {
 buzzEl.checked = store.get('buzz') !== '0';
 buzzEl.addEventListener('change', () => store.set('buzz', buzzEl.checked ? '1' : '0'));
 buzzEl.parentElement.hidden = !canBuzz;
+
+// A tap whose finger rolls a little is no click to the phone, so buttons would
+// seem dead. Here a tap counts if the finger lifts on or near where it landed.
+let tap = null, lastTap = -Infinity, ours = false;
+cover.addEventListener('pointerdown', e => {
+  const el = e.target.closest('button, label');
+  tap = e.pointerType !== 'mouse' && el ? { id: e.pointerId, el, x: e.clientX, y: e.clientY } : null;
+});
+cover.addEventListener('pointerup', e => {
+  if (!tap || e.pointerId !== tap.id) return;
+  const { el, x, y } = tap;
+  tap = null;
+  if (Math.hypot(e.clientX - x, e.clientY - y) > 40) return;
+  lastTap = performance.now();
+  ours = true;
+  (el.querySelector('input') ?? el).click();
+  ours = false;
+});
+// The phone's own click for the same tap would undo a checkbox.
+addEventListener('click', e => {
+  if (ours || performance.now() - lastTap > 600) return;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
 
 let ready = false;
 async function prepare() {
@@ -556,5 +619,5 @@ if (window.ResizeObserver) {
 prepare();
 
 if ('serviceWorker' in navigator && isSecureContext) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {}); // look for a new release on every visit
 }

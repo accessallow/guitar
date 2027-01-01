@@ -100,7 +100,7 @@ html, body {
 
 #cover {
   position: absolute; inset: 0; display: grid; place-items: center;
-  background: rgb(15 8 4 / 93%); touch-action: manipulation;
+  background: rgb(15 8 4 / 93%); touch-action: none;
 }
 #cover[hidden] { display: none; }
 .card { text-align: center; padding: 8px; line-height: 1.4; }
@@ -119,6 +119,7 @@ html, body {
   background: #f2a33a; color: #241207; font-family: inherit; font-size: 19px; font-weight: 600;
 }
 .settings { display: grid; grid-template-columns: auto auto; justify-content: center; gap: 2px 28px; font-size: 14px; }
+.settings label:last-child { grid-column: 1 / -1; }
 .pick { display: flex; align-items: center; gap: 0; white-space: nowrap; }
 .pick span { margin-right: 8px; }
 .pick button {
@@ -129,6 +130,10 @@ html, body {
 .pick button[aria-pressed=true] { background: #f2a33a; color: #241207; font-weight: 600; }
 @media (max-width: 620px) and (orientation: landscape), (max-height: 620px) and (orientation: portrait) {
   .settings { gap: 0 14px; font-size: 12px; }
+  .card { padding: 2px; line-height: 1.25; }
+  .card h1 { font-size: 22px; margin-bottom: 2px; }
+  .card .buttons { margin: 8px 0 4px; }
+  .card label { min-height: 36px; }
   .pick button { padding: 0 6px; }
 }
 .card label { display: flex; gap: 9px; align-items: center; justify-content: center; min-height: 40px; }

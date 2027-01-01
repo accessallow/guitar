@@ -2,6 +2,7 @@
 
 A guitar for your phone: hold a chord with one thumb, tap Up or Down with the other to strum it.
 The Strum / Strings switch brings back the strings, to pick them one by one.
+Tap a strum button near its top for more bass, near its bottom for a brighter strum.
 
 **Play: https://accessallow.github.io/guitar/**
 
